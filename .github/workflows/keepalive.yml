@@ -16,3 +16,13 @@ jobs:
         run: |
           curl -fsS --retry 3 --retry-delay 10 --max-time 30 \
             https://appforge-studios.vercel.app/api/health | grep -q '"ok":true'
+
+      - name: Keep test database awake
+        env:
+          TEST_SUPABASE_URL: ${{ secrets.TEST_SUPABASE_URL }}
+          TEST_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.TEST_SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          curl -fsS --retry 3 --retry-delay 10 --max-time 30 \
+            -H "apikey: $TEST_SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $TEST_SUPABASE_SERVICE_ROLE_KEY" \
+            "$TEST_SUPABASE_URL/rest/v1/apps?select=id&limit=1" -o /dev/null
