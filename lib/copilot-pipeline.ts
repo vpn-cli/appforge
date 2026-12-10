@@ -1,6 +1,5 @@
 import { streamText, LanguageModel } from "ai";
-import { normalizePromptForCache } from "./validation";
-import { PROMPT_VERSION } from "./copilot-prompt";
+import { buildCopilotCacheKey } from "./copilot-context";
 
 export interface CopilotProvider {
   name: string;
@@ -9,6 +8,8 @@ export interface CopilotProvider {
 
 export interface CopilotPipelineOptions {
   prompt: string;
+  /** Redis key to store the result under. Defaults to a key derived from `prompt`. */
+  cacheKey?: string;
   providers: CopilotProvider[];
   systemPrompt: string;
   onCacheHit?: (data: string) => void;
@@ -36,7 +37,7 @@ export function createCopilotStream(
   callbacks?: StreamEventCallbacks
 ): ReadableStream<Uint8Array> {
   const { prompt, providers, systemPrompt, temperature = 0.1, onCacheSet } = options;
-  const normalizedKey = `copilot_cache:${PROMPT_VERSION}:${normalizePromptForCache(prompt)}`;
+  const normalizedKey = options.cacheKey ?? buildCopilotCacheKey(prompt);
   const encoder = new TextEncoder();
 
   return new ReadableStream<Uint8Array>({

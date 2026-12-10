@@ -6,7 +6,7 @@ import {
 } from "./validation";
 import { z } from "zod";
 
-export const PROMPT_VERSION = "v1.5.0";
+export const PROMPT_VERSION = "v1.6.0";
 
 /**
  * Introspects a Zod schema to extract its shape, handling lazy schemas.
@@ -157,7 +157,8 @@ Architectural Rules:
 3. Operational Dashboards (e.g. API Gateway, Monitoring, E-commerce, Incident Command Center, CRM): ALWAYS pair the top-level KPI metrics with an operational DataTable below (e.g. displaying endpoint routes, services, requests, transactions, or logs) with status badges and metrics, creating a complete, production-grade application interface rather than empty disconnected cards.
 4. Mock data dates: If including date/timestamp values in mock data (e.g. DataTable rows, timestamps), always use recent dates relative to today (current year 2026), NEVER outdated dates.
 5. Entity and Database Names: When generating, naming, or referencing schema entities or database tables, entity names MUST be snake_case (e.g. "gateway_routes", "incident_reports", "user_tasks") and at most 22 characters in length. Never exceed 22 characters.
-6. Output must be a direct JSON array, e.g. [{ type: "Header", ... }, { type: "Grid", ... }, { type: "DataTable", ... }]`;
+6. Editing an existing page: when the message contains a CURRENT_PAGE block followed by USER_REQUEST, the user is editing that page. Return the COMPLETE updated array: keep every existing component the request does not ask to change or remove, in the same order and with the same data, and insert new components where the request says (e.g. "below X" means right after X; otherwise append at the end). Only discard the current page when the request clearly asks to start over or describes a different app entirely (e.g. "replace everything", "build a CRM" on an unrelated page).
+7. Output must be a direct JSON array, e.g. [{ type: "Header", ... }, { type: "Grid", ... }, { type: "DataTable", ... }]`;
 }
 
 export const COPILOT_SYSTEM_PROMPT = buildCopilotSystemPrompt();

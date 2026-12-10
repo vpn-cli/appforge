@@ -8,9 +8,13 @@ import { rateLimit, checkGuestCopilotLimit, resolveClientIp } from "@/lib/rate-l
 import { createGroq } from "@ai-sdk/groq";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { Redis } from "@upstash/redis";
-import { normalizePromptForCache } from "@/lib/validation";
 import { createCopilotStream, CopilotProvider } from "@/lib/copilot-pipeline";
-import { COPILOT_SYSTEM_PROMPT, PROMPT_VERSION } from "@/lib/copilot-prompt";
+import { COPILOT_SYSTEM_PROMPT } from "@/lib/copilot-prompt";
+import {
+  buildCopilotCacheKey,
+  buildCopilotUserPrompt,
+  sanitizeCurrentComponents,
+} from "@/lib/copilot-context";
 
 const redisClient =
   process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
@@ -76,14 +80,18 @@ export async function POST(req: Request) {
     }
 
     // 3. Extract parameters
-    const { prompt } = await req.json();
+    const { prompt, currentComponents: rawCurrentComponents } = await req.json();
 
     if (!prompt) {
       return NextResponse.json({ error: "Missing prompt" }, { status: 400 });
     }
 
+    // Current page (if any) lets follow-up prompts edit the page instead of replacing it
+    const currentComponents = sanitizeCurrentComponents(rawCurrentComponents);
+    const modelPrompt = buildCopilotUserPrompt(prompt, currentComponents);
+
     // --- Normalized Upstash Cache Lookup ---
-    const normalizedKey = `copilot_cache:${PROMPT_VERSION}:${normalizePromptForCache(prompt)}`;
+    const normalizedKey = buildCopilotCacheKey(prompt, currentComponents);
 
     if (redisClient) {
       try {
@@ -147,7 +155,8 @@ export async function POST(req: Request) {
 
     // 5. Execute Multi-Provider Pipeline (Groq Primary -> Gemini Fallback; Failover ONLY before first chunk)
     const stream = createCopilotStream({
-      prompt,
+      prompt: modelPrompt,
+      cacheKey: normalizedKey,
       providers,
       systemPrompt: COPILOT_SYSTEM_PROMPT,
       temperature: 0.1,

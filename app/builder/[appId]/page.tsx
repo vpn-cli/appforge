@@ -580,6 +580,17 @@ function BuilderContent() {
     }
   };
 
+  // Components on the first page, sent to Copilot so follow-up prompts edit the page
+  const getCurrentPageComponents = useCallback((): unknown[] => {
+    try {
+      const parsed = JSON.parse(configStr || "{}");
+      const components = parsed?.pages?.[0]?.components;
+      return Array.isArray(components) ? components : [];
+    } catch {
+      return [];
+    }
+  }, [configStr]);
+
   const handleApplyCopilotComponents = (
     newComponents: unknown[],
     newAppName?: string,
@@ -994,6 +1005,7 @@ function BuilderContent() {
                   isOpen={isCopilotOpen}
                   onOpenChange={setIsCopilotOpen}
                   onApply={handleApplyCopilotComponents}
+                  getCurrentComponents={getCurrentPageComponents}
                   onStreamStart={handleStreamStart}
                   onStreamEnd={handleStreamEnd}
                   initialPrompt={initialPrompt}

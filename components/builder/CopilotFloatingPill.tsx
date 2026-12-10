@@ -12,6 +12,8 @@ type CopilotFloatingPillProps = {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onApply: (components: unknown[], appName?: string) => void;
+  /** Returns the components currently on the page, sent as context so follow-ups edit instead of replace. */
+  getCurrentComponents?: () => unknown[];
   onStreamStart?: () => void;
   onStreamEnd?: () => void;
   initialPrompt?: string;
@@ -22,6 +24,7 @@ export function CopilotFloatingPill({
   isOpen,
   onOpenChange,
   onApply,
+  getCurrentComponents,
   onStreamStart,
   onStreamEnd,
   initialPrompt,
@@ -115,7 +118,10 @@ export function CopilotFloatingPill({
       const res = await fetch("/api/copilot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: currentPrompt }),
+        body: JSON.stringify({
+          prompt: currentPrompt,
+          currentComponents: getCurrentComponents?.() ?? [],
+        }),
         signal: controller.signal,
       });
 
