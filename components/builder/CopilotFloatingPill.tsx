@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence, useReducedMotion, type Transition } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { Sparkles, ArrowUp, Loader2, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -307,23 +307,32 @@ export function CopilotFloatingPill({
 
   const hasText = prompt.trim().length > 0;
 
-  // Refined critically damped spring physics for buttery smooth morphing without rubber-band wobble.
-  // Open spring: visualDuration 0.32, bounce 0.04. Close spring: visualDuration 0.24, bounce 0.02.
-  // Reduced motion: instant opacity fade of 0.12s.
-  const openTransition: Transition = shouldReduceMotion
-    ? { duration: 0.12, ease: "easeOut" }
+  // Open/close is a plain transform + opacity crossfade anchored at the bottom-right corner.
+  // We deliberately avoid a shared-layout (layoutId) morph between the 220x40 pill and the
+  // 420x500 panel: layout morphs animate via non-uniform scale, which visibly stretched the
+  // pill label and left an empty white box mid-transition. Uniform scale near 1 never distorts text.
+  const ease: [number, number, number, number] = [0.16, 1, 0.3, 1];
+  const panelVariants = shouldReduceMotion
+    ? {
+        hidden: { opacity: 0 },
+        visible: { opacity: 1, transition: { duration: 0.12 } },
+        exit: { opacity: 0, transition: { duration: 0.1 } },
+      }
     : {
-        type: "spring",
-        visualDuration: 0.32,
-        bounce: 0.04,
+        hidden: { opacity: 0, scale: 0.96, y: 8 },
+        visible: { opacity: 1, scale: 1, y: 0, transition: { duration: 0.2, ease } },
+        exit: { opacity: 0, scale: 0.97, y: 6, transition: { duration: 0.12, ease: "easeIn" as const } },
       };
-
-  const closeTransition: Transition = shouldReduceMotion
-    ? { duration: 0.12, ease: "easeOut" }
+  const pillVariants = shouldReduceMotion
+    ? {
+        hidden: { opacity: 0 },
+        visible: { opacity: 1, transition: { duration: 0.12 } },
+        exit: { opacity: 0, transition: { duration: 0.08 } },
+      }
     : {
-        type: "spring",
-        visualDuration: 0.24,
-        bounce: 0.02,
+        hidden: { opacity: 0, scale: 0.92 },
+        visible: { opacity: 1, scale: 1, transition: { duration: 0.18, ease, delay: 0.06 } },
+        exit: { opacity: 0, scale: 0.92, transition: { duration: 0.08, ease: "easeIn" as const } },
       };
 
   return (
@@ -334,28 +343,25 @@ export function CopilotFloatingPill({
       <AnimatePresence initial={false}>
         {!isOpen ? (
           /* =====================================================================
-             COLLAPSED STATE: Compact glass pill morphing with shared layoutId
-             Anchored directly at bottom-right corner of Monaco editor container
+             COLLAPSED STATE: Compact glass pill, anchored at the bottom-right corner
+             of the Monaco editor container. Fades/scales in after the panel leaves.
              ===================================================================== */
           <motion.button
             key="collapsed-pill"
             ref={pillButtonRef}
-            layoutId={shouldReduceMotion ? undefined : "copilot-container"}
             type="button"
             onClick={() => {
               onOpenChange(true);
-              setTimeout(() => internalInputRef.current?.focus(), 280);
+              setTimeout(() => internalInputRef.current?.focus(), 120);
             }}
-            initial={shouldReduceMotion ? { opacity: 0 } : false}
-            animate={{ opacity: 1 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : undefined}
-            transition={closeTransition}
+            variants={pillVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
             style={{
               width: 220,
               height: 40,
               borderRadius: 20,
-              originX: 1,
-              originY: 1,
               transformOrigin: "100% 100%",
               boxShadow: "0 4px 16px rgba(0, 0, 0, 0.12)",
             }}
@@ -363,78 +369,42 @@ export function CopilotFloatingPill({
             aria-label="Open Copilot chat"
             aria-expanded={isOpen}
           >
-            <AnimatePresence>
-              {!isOpen && (
-                <motion.div
-                  key="pill-label"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{
-                    opacity: 0,
-                    transition: { duration: 0.06, ease: "easeOut" },
-                  }}
-                  transition={{ delay: 0.22, duration: 0.10, ease: "easeOut" }}
-                  className="flex items-center justify-between gap-2 w-full px-3.5"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Sparkles className="w-3.5 h-3.5 text-brand-link shrink-0" />
-                    <span className="text-[13px] font-medium text-foreground truncate">
-                      Ask Copilot
-                    </span>
-                  </div>
-                  <Kbd className="text-[11px] px-1.5 py-0.5 bg-black/5 dark:bg-white/10 text-muted-foreground border-transparent">
-                    ⌘K
-                  </Kbd>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <div className="flex items-center justify-between gap-2 w-full px-3.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-brand-link shrink-0" />
+                <span className="text-[13px] font-medium text-foreground truncate">
+                  Ask Copilot
+                </span>
+              </div>
+              <Kbd className="text-[11px] px-1.5 py-0.5 bg-black/5 dark:bg-white/10 text-muted-foreground border-transparent">
+                ⌘K
+              </Kbd>
+            </div>
           </motion.button>
         ) : (
           /* =====================================================================
-             EXPANDED STATE: Morphs from bottom-right corner via shared layoutId.
-             Anchored directly at bottom-right corner of Monaco editor container.
+             EXPANDED STATE: Grows out of the bottom-right corner (where the pill was)
+             with a short uniform scale + fade, so text never stretches.
              Surface at least 92% opaque (smoked glass).
-             Inner content fades and rises with crossfade (0.14s delay over 0.16s).
              ===================================================================== */
           <motion.div
             key="expanded-panel"
-            layoutId={shouldReduceMotion ? undefined : "copilot-container"}
-            initial={shouldReduceMotion ? { opacity: 0 } : false}
-            animate={{ opacity: 1 }}
-            exit={shouldReduceMotion ? { opacity: 0 } : undefined}
-            transition={openTransition}
+            variants={panelVariants}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
             style={{
               width: 420,
               maxWidth: "calc(100vw - 32px)",
               height: 500,
               maxHeight: "calc(100vh - 120px)",
               borderRadius: 16,
-              originX: 1,
-              originY: 1,
               transformOrigin: "100% 100%",
               boxShadow: "0 24px 70px -20px rgba(0, 0, 0, 0.45)",
             }}
             className="absolute bottom-0 right-0 border border-black/10 dark:border-white/15 bg-white/98 dark:bg-[#121218]/98 backdrop-blur-2xl flex flex-col overflow-hidden shadow-2xl"
           >
-            {/* Morphing content: children never scale or stretch, crossfaded with AnimatePresence */}
-            <AnimatePresence>
-              {isOpen && (
-                <motion.div
-                  key="panel-content"
-                  layout="position"
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{
-                    opacity: 0,
-                    transition: { duration: 0.08, ease: "easeOut" },
-                  }}
-                  transition={
-                    shouldReduceMotion
-                      ? { duration: 0.12, ease: "easeOut" }
-                      : { delay: 0.04, duration: 0.22, ease: [0.16, 1, 0.3, 1] }
-                  }
-                  className="w-full h-full flex flex-col min-h-0 overflow-hidden absolute inset-0"
-                >
+                <div className="w-full h-full flex flex-col min-h-0 overflow-hidden absolute inset-0">
                   {/* Header: Title + Esc/Collapse buttons */}
                   <div className="h-11 px-4 border-b border-border/40 dark:border-white/8 flex items-center justify-between shrink-0 bg-transparent">
                     <div className="flex items-center gap-2">
@@ -546,9 +516,7 @@ export function CopilotFloatingPill({
                       )}
                     </button>
                   </form>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                </div>
           </motion.div>
         )}
       </AnimatePresence>
