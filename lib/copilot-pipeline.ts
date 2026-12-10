@@ -1,5 +1,6 @@
 import { streamText, LanguageModel } from "ai";
 import { normalizePromptForCache } from "./validation";
+import { PROMPT_VERSION } from "./copilot-prompt";
 
 export interface CopilotProvider {
   name: string;
@@ -35,7 +36,7 @@ export function createCopilotStream(
   callbacks?: StreamEventCallbacks
 ): ReadableStream<Uint8Array> {
   const { prompt, providers, systemPrompt, temperature = 0.1, onCacheSet } = options;
-  const normalizedKey = `copilot_cache:${normalizePromptForCache(prompt)}`;
+  const normalizedKey = `copilot_cache:${PROMPT_VERSION}:${normalizePromptForCache(prompt)}`;
   const encoder = new TextEncoder();
 
   return new ReadableStream<Uint8Array>({

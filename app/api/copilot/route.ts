@@ -10,7 +10,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { Redis } from "@upstash/redis";
 import { normalizePromptForCache } from "@/lib/validation";
 import { createCopilotStream, CopilotProvider } from "@/lib/copilot-pipeline";
-import { COPILOT_SYSTEM_PROMPT } from "@/lib/copilot-prompt";
+import { COPILOT_SYSTEM_PROMPT, PROMPT_VERSION } from "@/lib/copilot-prompt";
 
 const redisClient =
   process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
@@ -83,7 +83,7 @@ export async function POST(req: Request) {
     }
 
     // --- Normalized Upstash Cache Lookup ---
-    const normalizedKey = `copilot_cache:${normalizePromptForCache(prompt)}`;
+    const normalizedKey = `copilot_cache:${PROMPT_VERSION}:${normalizePromptForCache(prompt)}`;
 
     if (redisClient) {
       try {

@@ -6,7 +6,7 @@ import {
 } from "./validation";
 import { z } from "zod";
 
-export const PROMPT_VERSION = "v1.4.0";
+export const PROMPT_VERSION = "v1.5.0";
 
 /**
  * Introspects a Zod schema to extract its shape, handling lazy schemas.
@@ -34,10 +34,16 @@ export function getComponentAllowedKeys(typeName: string): string[] {
  */
 export function extractEnumValues(zodType: any): string[] | null {
   if (!zodType) return null;
-  if (zodType.options && Array.isArray(zodType.options)) {
+  // Only string literal options are enum values. z.union() also exposes `.options`,
+  // but those are schemas, which previously leaked into the prompt as "[object Object]".
+  if (
+    zodType.options &&
+    Array.isArray(zodType.options) &&
+    zodType.options.every((o: unknown) => typeof o === "string")
+  ) {
     return zodType.options;
   }
-  if (zodType._def?.type === "enum" && zodType.options) {
+  if (zodType._def?.type === "enum" && Array.isArray(zodType.options)) {
     return zodType.options;
   }
   if (zodType._def?.type === "optional" || zodType._def?.typeName === "ZodOptional") {
@@ -91,11 +97,20 @@ export function buildSchemaDocumentation(): string {
   for (const [typeName, { allowedKeys, enums }] of Object.entries(specs)) {
     const keyParts = allowedKeys.map((key) => {
       if (key === "type") return `type: "${typeName}"`;
+      if (typeName === "Grid" && key === "columns") {
+        return `columns?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 (a single number, NEVER a responsive object like { md: 3 }; the grid collapses on small screens automatically)`;
+      }
+      if (typeName === "Grid" && key === "gap") {
+        return `gap?: 1 | 2 | 3 | 4 | 6 | 8 (a single number, NEVER an object)`;
+      }
+      if (typeName === "Statistic" && key === "value") {
+        return `value?: string | number`;
+      }
       if (enums[key]) {
         return `${key}?: ${enums[key].map((o) => `"${o}"`).join(" | ")}`;
       }
       if (key === "trend") {
-        return `trend?: "up" | "down" | "neutral" | { value?: string, label?: string, direction?: "up" | "down" | "neutral", sentiment?: "positive" | "negative" | "neutral" }`;
+        return `trend?: { value: string, direction?: "up" | "down" | "neutral", sentiment?: "positive" | "negative" | "neutral" } (put the change text such as "+8%" in trend.value)`;
       }
       if (key === "columns") {
         return `columns: (string | { key: string, label?: string, type?: "text" | "number" | "currency" | "id" | "code" | "badge" | "status" | "avatar" | "icon", colors?: Record<string, ${statusTones}>, align?: "left" | "right" | "center" })[]`;

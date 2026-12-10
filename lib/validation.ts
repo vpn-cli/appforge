@@ -135,11 +135,28 @@ export const CardSchema: z.ZodType<any> = z.lazy(() =>
   }).strict()
 );
 
+/**
+ * LLMs sometimes emit Tailwind-style responsive values ({ base: 1, md: 3 }) for Grid
+ * columns/gap. The Grid already collapses responsively via container queries, so we
+ * collapse the object to its widest breakpoint value instead of rejecting the whole Grid.
+ */
+const RESPONSIVE_BREAKPOINT_ORDER = ["2xl", "xl", "lg", "md", "sm", "base", "default", "xs"];
+export function collapseResponsiveValue(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const obj = value as Record<string, unknown>;
+  for (const bp of RESPONSIVE_BREAKPOINT_ORDER) {
+    const v = obj[bp];
+    if (typeof v === "number" || typeof v === "string") return v;
+  }
+  const first = Object.values(obj).find((v) => typeof v === "number" || typeof v === "string");
+  return first ?? value;
+}
+
 export const GridSchema: z.ZodType<any> = z.lazy(() =>
   z.object({
     type: z.literal("Grid"),
-    columns: z.union([z.number(), z.string()]).optional().default(2),
-    gap: z.union([z.number(), z.string()]).optional().default(4),
+    columns: z.preprocess(collapseResponsiveValue, z.union([z.number(), z.string()]).optional().default(2)),
+    gap: z.preprocess(collapseResponsiveValue, z.union([z.number(), z.string()]).optional().default(4)),
     items: z.array(ComponentNodeSchema).optional().default([]),
     className: z.string().optional(),
   }).strict()

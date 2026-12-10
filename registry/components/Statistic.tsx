@@ -114,6 +114,9 @@ export function Statistic({
     }
     if (trend.value || trend.label) {
       trendStrValue = trend.value || trend.label || trendStrValue;
+    } else if (trendValue) {
+      // Copilot output often pairs { direction, sentiment } with a top-level trendValue
+      trendStrValue = trendValue;
     }
     if (trend.sentiment) {
       sentiment = trend.sentiment;
