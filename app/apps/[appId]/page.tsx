@@ -53,7 +53,9 @@ export default async function LiveAppPage({ params }: { params: Promise<{ appId:
          
          {/* Live Execution Loop via Registry Engine */}
          <AppRuntimeProvider appId={appId}>
-           <div className="flex flex-col gap-8 w-full pb-32">
+           {/* The app stays inside this box, whatever classes its author uses: "contain" clips it here and
+               makes the box the frame for fixed parts. The padding leaves room for shadows at the edges. */}
+           <div className="isolate [contain:layout_paint] -mx-4 -mt-4 px-4 pt-4 pb-32 flex flex-col gap-8">
              {(rawConfig as { pages?: { components: unknown[] }[] })?.pages?.[0]?.components?.map((comp: unknown, i: number) => (
                <RenderNode key={i} config={comp} />
              ))}

@@ -44,7 +44,7 @@ export function RenderNode({ config }: { config: unknown }) {
   }
 
   const type = raw.type;
-  const Component = ComponentRegistry[type];
+  const Component = Object.hasOwn(ComponentRegistry, type) ? ComponentRegistry[type] : undefined;
 
   if (!Component) {
     return (

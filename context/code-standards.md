@@ -137,7 +137,7 @@ Approved dependencies for AppForge framework:
 
 ## Known Security Limitations & Concerns
 
-### AST `className` on Public Apps (UI Redress & Defacement Concern)
-- **Current State:** Component schemas in `lib/validation.ts` accept an optional `className?: string` property validated as a generic string without whitelist constraints.
-- **Concern:** On publicly accessible published apps (`/apps/[appId]`), untrusted authors or manipulated AST configs could inject utility classes that break layout constraints, overlay the viewport (`fixed inset-0 z-50 bg-background`), spoof modal dialogs/phishing prompts, or obscure critical UI chrome.
-- **Action (Post-Freeze):** Do not remove `className` yet; planned future mitigation will introduce a strict class whitelist / sanitizer inside `RenderNode` on public routes to strip layout-breaking positioning (`fixed`, `absolute`, `z-[...]`) and arbitrary bracket values (`[...]`).
+### AST `className` on Public Apps
+- **Current State:** Component schemas in `lib/validation.ts` accept an optional `className?: string` without a list of allowed classes. Keep it: authors use it for their layout.
+- **Protection:** `app/apps/[appId]/page.tsx` draws a published app inside one box with `isolate [contain:layout_paint]`. Its classes, also `fixed inset-0 z-50`, stay inside that box and cannot cover the parts of the site around it.
+- **Rule:** Never draw parts of a published app outside that box, and never remove these two classes from it.

@@ -216,7 +216,7 @@ export function validateComponentNode(node: unknown): {
     };
   }
 
-  const schema = ComponentSchemas[raw.type];
+  const schema = Object.hasOwn(ComponentSchemas, raw.type) ? ComponentSchemas[raw.type] : undefined;
   if (!schema) {
     // Unregistered type
     return {
