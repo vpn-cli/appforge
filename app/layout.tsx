@@ -26,6 +26,8 @@ export default function RootLayout({
           colorInputBackground: "var(--card)",
           colorInputText: "var(--foreground)",
           colorTextSecondary: "var(--muted-foreground)",
+          // Clerk mixes borders and the text of the Google button from this. Its default is black.
+          colorNeutral: "var(--foreground)",
           borderRadius: "0.5rem"
         },
         elements: {
