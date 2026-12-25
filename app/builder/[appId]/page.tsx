@@ -197,6 +197,12 @@ const defaultMockConfig = JSON.stringify(
   2,
 );
 
+// Shown in the preview only, while Copilot answers. The config itself keeps the real page,
+// so a failed answer loses nothing and Save never stores the placeholder.
+const GENERATING_PREVIEW_CONFIG = JSON.stringify({
+  pages: [{ components: "<<<REPLACE>>>" }],
+});
+
 type ViewportMode = "desktop" | "tablet" | "mobile";
 
 function BuilderContent() {
@@ -646,28 +652,11 @@ function BuilderContent() {
     }
   };
 
-  const handleStreamStart = () => {
-    setIsGenerating(true);
-    try {
-      const currentConfig = JSON.parse(configStr);
-      if (!currentConfig.pages) currentConfig.pages = [{}];
-      currentConfig.pages[0].components = "<<<REPLACE>>>";
-      setConfigStr(JSON.stringify(currentConfig, null, 2));
-    } catch {
-      setConfigStr(
-        JSON.stringify(
-          {
-            app: "AI Generated Template",
-            pages: [{ components: "<<<REPLACE>>>" }],
-          },
-          null,
-          2,
-        ),
-      );
-    }
-  };
+  const handleStreamStart = () => setIsGenerating(true);
 
   const handleStreamEnd = () => setIsGenerating(false);
+
+  const previewConfigStr = isGenerating ? GENERATING_PREVIEW_CONFIG : configStr;
 
   return (
     <div className="flex flex-col h-screen w-full bg-background overflow-hidden text-foreground antialiased select-none relative">
@@ -947,7 +936,7 @@ function BuilderContent() {
 
               <div className="flex-1 min-h-0 bg-background overflow-hidden relative">
                 <LivePreview
-                  configStr={configStr}
+                  configStr={previewConfigStr}
                   appId={appId}
                   viewport={viewport}
                   onViewportChange={setViewport}
@@ -1100,7 +1089,7 @@ function BuilderContent() {
               {/* Framed Browser Viewport Container on solid surface */}
               <div className="flex-1 min-h-0 bg-background overflow-hidden relative">
                 <LivePreview
-                  configStr={configStr}
+                  configStr={previewConfigStr}
                   appId={appId}
                   viewport={viewport}
                   onViewportChange={setViewport}
