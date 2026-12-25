@@ -100,3 +100,5 @@ Update this file after every completed feature. Any AI agent reading this should
 ## Notes
 
 _Add notes here as the build progresses — workarounds, patterns, anything that differs from the context files._
+
+- **Server Checks & Limits**: Copilot checks a request before it counts it (text only, at most 4,000 characters), and AI requests have a daily limit for each person and for the whole site (`USER_COPILOT_DAILY_LIMIT`, `SITE_COPILOT_DAILY_CAP`). `lib/config-limits.ts` and `lib/row-limits.ts` hold the highest sizes of an app and of its rows; only growth above a limit is refused, so what is stored today stays readable and editable. Visitors of a published app get only the entities and columns that its published page shows (`lib/published-view.ts`); the owner gets everything. A published app is drawn inside its own box (`contain: layout paint`). Every answer has safety headers (`next.config.ts`), and the server's database client reads no cookies. No SQL has to run on an existing database for this.
