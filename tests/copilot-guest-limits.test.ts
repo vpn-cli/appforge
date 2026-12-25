@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import {
   checkGuestCopilotLimit,
   resetGuestCopilotLimitsForTesting,
@@ -72,6 +72,53 @@ describe("Copilot Guest Exposure & Rate Limiting", () => {
       const blockedRes = await checkGuestCopilotLimit("10.0.0.4");
       expect(blockedRes.success).toBe(false);
       expect(blockedRes.reason).toBe("global_daily_cap");
+    });
+
+    it("does not count refused requests of one IP against the day of all guests", async () => {
+      for (let i = 0; i < DEFAULT_GUEST_COPILOT_DAILY_CAP + 5; i++) {
+        await checkGuestCopilotLimit("203.0.113.20");
+      }
+
+      const otherGuest = await checkGuestCopilotLimit("203.0.113.21");
+      expect(otherGuest.reason).toBeUndefined();
+      expect(otherGuest.success).toBe(true);
+    });
+  });
+
+  describe("checkGuestCopilotLimit with Upstash", () => {
+    afterEach(() => {
+      vi.doUnmock("@upstash/ratelimit");
+      vi.doUnmock("@upstash/redis");
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    });
+
+    it("does not touch the daily counter when the IP is refused", async () => {
+      const asked: string[] = [];
+      vi.doMock("@upstash/redis", () => ({ Redis: class {} }));
+      vi.doMock("@upstash/ratelimit", () => ({
+        Ratelimit: class {
+          static slidingWindow = () => null;
+          static fixedWindow = () => null;
+          prefix: string;
+          constructor(options: { prefix?: string }) {
+            this.prefix = options.prefix ?? "";
+          }
+          async limit() {
+            asked.push(this.prefix);
+            return { success: this.prefix !== "appforge:guest_copilot_ip", limit: 5, remaining: 0, reset: 1 };
+          }
+        },
+      }));
+      vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.invalid");
+      vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-token");
+      vi.resetModules();
+
+      const upstash = await import("@/lib/rate-limit");
+      const res = await upstash.checkGuestCopilotLimit("203.0.113.30");
+
+      expect(res.reason).toBe("ip_limit");
+      expect(asked).toEqual(["appforge:guest_copilot_ip"]);
     });
   });
 

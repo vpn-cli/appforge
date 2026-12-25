@@ -154,7 +154,26 @@ export async function checkGuestCopilotLimit(ip: string): Promise<GuestLimitResu
     ? parseInt(process.env.GUEST_COPILOT_DAILY_CAP, 10)
     : DEFAULT_GUEST_COPILOT_DAILY_CAP;
 
-  // 1. Check Global Daily Cap across all logged-out users
+  // 1. Check Per-IP Limit (x-real-ip). It comes first, so requests refused here
+  // never count against the day that all guests share.
+  let ipRes: { success: boolean; limit: number; remaining: number; reset: number };
+  if (guestIpRatelimit) {
+    ipRes = await guestIpRatelimit.limit(ip);
+  } else {
+    ipRes = limitInMemory(guestIpMap, ip, ipLimit, DEFAULT_GUEST_COPILOT_IP_WINDOW_SECONDS * 1000);
+  }
+
+  if (!ipRes.success) {
+    return {
+      success: false,
+      limit: ipLimit,
+      remaining: 0,
+      reset: ipRes.reset,
+      reason: "ip_limit",
+    };
+  }
+
+  // 2. Check Global Daily Cap across all logged-out users
   const dayKey = `global:${new Date().toISOString().slice(0, 10)}`;
   let dailyRes: { success: boolean; limit: number; remaining: number; reset: number };
   if (guestDailyRatelimit) {
@@ -170,24 +189,6 @@ export async function checkGuestCopilotLimit(ip: string): Promise<GuestLimitResu
       remaining: 0,
       reset: dailyRes.reset,
       reason: "global_daily_cap",
-    };
-  }
-
-  // 2. Check Per-IP Limit (x-real-ip)
-  let ipRes: { success: boolean; limit: number; remaining: number; reset: number };
-  if (guestIpRatelimit) {
-    ipRes = await guestIpRatelimit.limit(ip);
-  } else {
-    ipRes = limitInMemory(guestIpMap, ip, ipLimit, DEFAULT_GUEST_COPILOT_IP_WINDOW_SECONDS * 1000);
-  }
-
-  if (!ipRes.success) {
-    return {
-      success: false,
-      limit: ipLimit,
-      remaining: 0,
-      reset: ipRes.reset,
-      reason: "ip_limit",
     };
   }
 
