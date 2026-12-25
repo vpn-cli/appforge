@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { createInsforgeServer } from "@/lib/insforge-server";
 import { publicReadRateLimit } from "@/lib/rate-limit";
+import { getPublicColumns } from "@/lib/published-view";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ENTITY_MAX_LENGTH = 22;
@@ -15,8 +16,21 @@ export interface AuthorizeOptions {
 }
 
 export type AuthorizeResult =
-  | { error: NextResponse; tableName?: undefined; isOwner?: undefined; schemaDefinition?: undefined }
-  | { error?: undefined; tableName: string; isOwner: boolean; schemaDefinition?: Record<string, unknown> };
+  | {
+      error: NextResponse;
+      tableName?: undefined;
+      isOwner?: undefined;
+      schemaDefinition?: undefined;
+      publicColumns?: undefined;
+    }
+  | {
+      error?: undefined;
+      tableName: string;
+      isOwner: boolean;
+      schemaDefinition?: Record<string, unknown>;
+      /** Only these columns may be read. Left out: all of them. */
+      publicColumns?: Set<string>;
+    };
 
 export async function authorizeAppAccess(
   appId: string,
@@ -99,6 +113,12 @@ export async function authorizeAppAccess(
     }
   }
 
+  // People who are not the owner get what the published page shows, and nothing else of the app
+  const shown = isOwner ? "all" : getPublicColumns(app?.published_config, cleanEntity);
+  if (!shown) {
+    return { error: NextResponse.json({ error: "Not found" }, { status: 404 }) };
+  }
+
   const tableName = `app_${appId.replace(/-/g, "_")}_${cleanEntity}`;
 
   // 6. Verify entity exists in app_schemas unless explicitly bypassed for DDL creation
@@ -122,5 +142,5 @@ export async function authorizeAppAccess(
     schemaDefinition = (schemaRow.schema_definition as Record<string, unknown>) || undefined;
   }
 
-  return { tableName, isOwner, schemaDefinition };
+  return { tableName, isOwner, schemaDefinition, publicColumns: shown === "all" ? undefined : shown };
 }

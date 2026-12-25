@@ -15,7 +15,7 @@ export async function GET(request: Request, { params }: RouteParams) {
   });
   if (authResult.error) return authResult.error;
 
-  const { tableName, schemaDefinition } = authResult;
+  const { tableName, schemaDefinition, publicColumns } = authResult;
   const supabase = await createInsforgeServer();
 
   const url = new URL(request.url);
@@ -30,7 +30,7 @@ export async function GET(request: Request, { params }: RouteParams) {
     if (schemaDefinition && typeof schemaDefinition === "object") {
       for (const field of Object.keys(schemaDefinition)) {
         const clean = field.replace(/[^a-zA-Z0-9_]/g, "").toLowerCase();
-        if (clean) allowedColumns.add(clean);
+        if (clean && (!publicColumns || publicColumns.has(clean))) allowedColumns.add(clean);
       }
     }
     if (!allowedColumns.has(orderBy)) {
@@ -63,7 +63,10 @@ export async function GET(request: Request, { params }: RouteParams) {
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
 
-  return NextResponse.json(data);
+  const rows = publicColumns
+    ? data.map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => publicColumns.has(column))))
+    : data;
+  return NextResponse.json(rows, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request, { params }: RouteParams) {

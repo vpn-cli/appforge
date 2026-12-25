@@ -47,6 +47,15 @@ describe(
     const userB = "tenant_user_b_" + Date.now();
     let testAppId: string;
 
+    /** Publishes testAppId with a table for "items", so people who are not the owner may read it. */
+    async function publishItemsTable(serverDb: any) {
+      const table = { type: "DataTable", entity: "items", columns: ["id", "name"] };
+      await serverDb
+        .from("apps")
+        .update({ published_config: { app: "Tenant A Live", pages: [{ components: [table] }] } })
+        .eq("id", testAppId);
+    }
+
     beforeAll(async () => {
       // Missing test secrets = fail
       if (!testDbUrl || !testServiceKey || !testAnonKey) {
@@ -598,6 +607,7 @@ describe(
           .select("id, name")
           .single();
         expect(insertErr).toBeNull();
+        await publishItemsTable(supabase);
 
         try {
           (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ userId: null });
@@ -649,7 +659,8 @@ describe(
       });
 
       it("User B GET /api/proxy on User A's PUBLISHED app is permitted (public read)", async () => {
-        // testAppId was published earlier by User A
+        // testAppId was published earlier by User A; visitors read what a table on its page shows
+        await publishItemsTable(await createInsforgeServer());
         (auth as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ userId: userB });
 
         const req = new Request(`http://localhost:3000/api/proxy/${testAppId}/items`, { method: "GET" });

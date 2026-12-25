@@ -34,25 +34,33 @@ function countFields(entity: unknown): number {
   return Object.keys(entity).filter((field) => field !== "id" && field !== "created_at").length;
 }
 
+/**
+ * Every entry of these component lists and of the lists inside them, with its level. It keeps a
+ * list of what is left instead of calling itself, so very deep nesting cannot fill the call stack.
+ */
+export function* walkComponents(lists: unknown[]): Generator<{ node: unknown; level: number }> {
+  const open = lists.map((list) => ({ list, level: 1 }));
+  for (let next = open.pop(); next; next = open.pop()) {
+    if (!Array.isArray(next.list)) continue;
+    for (const node of next.list) {
+      yield { node, level: next.level };
+      if (!isRecord(node)) continue;
+      for (const list of [node.items, node.content, node.footer]) open.push({ list, level: next.level + 1 });
+    }
+  }
+}
+
 function measureConfig(config: unknown): Measures {
   const app = isRecord(config) ? config : {};
   const entities = isRecord(app.entities) ? Object.values(app.entities) : [];
 
+  const pages = Array.isArray(app.pages) ? app.pages : [];
+
   let components = 0;
   let depth = 0;
-  // A list instead of recursion, so very deep nesting cannot fill the call stack
-  const open: Array<{ list: unknown; level: number }> = (Array.isArray(app.pages) ? app.pages : []).map((page) => ({
-    list: isRecord(page) ? page.components : undefined,
-    level: 1,
-  }));
-  for (let next = open.pop(); next; next = open.pop()) {
-    if (!Array.isArray(next.list) || next.list.length === 0) continue;
-    components += next.list.length;
-    depth = Math.max(depth, next.level);
-    for (const node of next.list) {
-      if (!isRecord(node)) continue;
-      for (const list of [node.items, node.content, node.footer]) open.push({ list, level: next.level + 1 });
-    }
+  for (const { level } of walkComponents(pages.map((page) => (isRecord(page) ? page.components : null)))) {
+    components++;
+    depth = Math.max(depth, level);
   }
 
   return {

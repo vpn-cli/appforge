@@ -60,7 +60,11 @@ describe("authorizeAppAccess tenant isolation and access control", () => {
       {
         id: "22222222-3333-4444-5555-666666666666",
         user_id: ownerUserId,
-        published_config: { app: "Published App" }, // published app
+        // published app with one table on its page
+        published_config: {
+          app: "Published App",
+          pages: [{ components: [{ type: "DataTable", entity: validEntity, columns: ["company"] }] }],
+        },
       },
     ];
 
