@@ -1,5 +1,4 @@
-import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
+import { createClient } from '@supabase/supabase-js'
 
 export async function createInsforgeServer() {
   const isTestEnvironment = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
@@ -38,33 +37,9 @@ export async function createInsforgeServer() {
     }
   }
 
-  let cookieStore: Awaited<ReturnType<typeof cookies>> | null = null;
-  try {
-    cookieStore = await cookies();
-  } catch {
-    // Graceful handling when invoked outside an active Next.js request context (e.g. background job or test runner)
-  }
-
-  return createServerClient(
-    supabaseUrl,
-    serviceRoleKey,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore ? cookieStore.getAll() : [];
-        },
-        setAll(cookiesToSet) {
-          try {
-            if (cookieStore) {
-              cookiesToSet.forEach(({ name, value, options }) => {
-                cookieStore!.set(name, value, options)
-              })
-            }
-          } catch {
-            // The `setAll` method was called from a Server Component.
-          }
-        },
-      },
-    }
-  )
+  // Users sign in with Clerk, so this client needs no session: it never reads or sets cookies
+  // and always asks with the key of the server.
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  })
 }

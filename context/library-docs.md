@@ -31,33 +31,16 @@ export const insforge = createBrowserClient(
 ```
 
 ```typescript
-// lib/insforge-server.ts — server context only
-import { createServerClient } from "@insforge/ssr";
-import { cookies } from "next/headers";
+// lib/insforge-server.ts — server context only (shortened)
+import { createClient } from "@supabase/supabase-js";
 
-export const createInsforgeServer = async () => {
-  const cookieStore = await cookies();
+export async function createInsforgeServer() {
   // Anon-key fallback has been permanently removed. SUPABASE_SERVICE_ROLE_KEY is required.
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!serviceRoleKey) {
-    throw new Error("FATAL: SUPABASE_SERVICE_ROLE_KEY is required for server database operations.");
-  }
-
-  return createServerClient(
-    process.env.NEXT_PUBLIC_INSFORGE_URL!,
-    serviceRoleKey,
-    {
-      cookies: {
-        getAll: () => cookieStore.getAll(),
-        setAll: (cookiesToSet) => {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options)
-          );
-        },
-      },
-    },
-  );
-};
+  // No cookies: users sign in with Clerk, and this client always asks with the key of the server.
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
 ```
 
 **Rules:**
