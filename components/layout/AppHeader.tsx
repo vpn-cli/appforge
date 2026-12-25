@@ -26,8 +26,8 @@ export function AppHeader({ activeSearchQuery, onSearchChange }: Props) {
 
   const orgName =
     organization?.name ||
-    (user?.fullName ? `${user.fullName}'s Workspace` : "Vipin's Workspace");
-  const orgInitial = (orgName?.[0] || "V").toUpperCase();
+    (user?.fullName ? `${user.fullName}'s Workspace` : "Workspace");
+  const orgInitial = orgName[0].toUpperCase();
 
   const isAppsActive = pathname === "/apps" || (pathname.startsWith("/apps") && !pathname.startsWith("/apps/template")) || pathname === "/dashboard";
   const isBuilderActive = pathname.startsWith("/builder");
