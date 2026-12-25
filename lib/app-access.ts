@@ -1,7 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { createInsforgeServer } from "@/lib/insforge-server";
-import { publicReadRateLimit } from "@/lib/rate-limit";
+import { checkRowWriteLimit, publicReadRateLimit, type LimitResult } from "@/lib/rate-limit";
 import { getPublicColumns } from "@/lib/published-view";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -31,6 +31,22 @@ export type AuthorizeResult =
       /** Only these columns may be read. Left out: all of them. */
       publicColumns?: Set<string>;
     };
+
+function refuseTooMany(error: string, { limit, remaining, reset }: LimitResult): { error: NextResponse } {
+  return {
+    error: NextResponse.json(
+      { error },
+      {
+        status: 429,
+        headers: {
+          "X-RateLimit-Limit": limit.toString(),
+          "X-RateLimit-Remaining": remaining.toString(),
+          "X-RateLimit-Reset": reset.toString(),
+        },
+      }
+    ),
+  };
+}
 
 export async function authorizeAppAccess(
   appId: string,
@@ -62,22 +78,12 @@ export async function authorizeAppAccess(
 
     // Apply per-IP rate limit on unauthenticated public reads before querying the database
     const ipKey = `proxy_public_read:${options?.clientIp ?? "127.0.0.1"}`;
-    const { success, limit, remaining, reset } = await publicReadRateLimit.limit(ipKey);
-    if (!success) {
-      return {
-        error: NextResponse.json(
-          { error: "Too many requests. Please slow down and try again shortly." },
-          {
-            status: 429,
-            headers: {
-              "X-RateLimit-Limit": limit.toString(),
-              "X-RateLimit-Remaining": remaining.toString(),
-              "X-RateLimit-Reset": reset.toString(),
-            },
-          }
-        ),
-      };
-    }
+    const pace = await publicReadRateLimit.limit(ipKey);
+    if (!pace.success) return refuseTooMany("Too many requests. Please slow down and try again shortly.", pace);
+  } else if (mode === "write" && !options?.skipEntityCheck) {
+    // Changes to rows; changes to the tables themselves are counted in actions/schema.ts
+    const pace = await checkRowWriteLimit(userId);
+    if (!pace.success) return refuseTooMany("Too many changes. Please try again later.", pace);
   }
 
   // 4. Retrieve app metadata

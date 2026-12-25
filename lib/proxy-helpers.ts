@@ -1,3 +1,20 @@
+/** Database errors that the owner of an app can solve, by their code. */
+const DB_ERROR_TEXTS: Record<string, string> = {
+  "22P02": "A value does not fit the type of its column.",
+  "22003": "A value does not fit the type of its column.",
+  "22007": "A value does not fit the type of its column.",
+  "22008": "A value does not fit the type of its column.",
+  PGRST116: "There is no record with this id.",
+};
+
+/** Writes a database error to the log and gives a fixed text for the answer, without its details. */
+export function describeDbError(error: { code?: string; message?: string }, entity: string): string {
+  console.error(`[Proxy] Database error for entity '${entity}':`, error);
+  return (
+    (error.code && DB_ERROR_TEXTS[error.code]) || "The data could not be read or saved. Please try again."
+  );
+}
+
 export type OperationMode = "insert" | "update" | "delete";
 
 export type NormalizeResult =

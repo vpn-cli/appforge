@@ -1,6 +1,7 @@
 import { createInsforgeServer } from "@/lib/insforge-server";
 import { authorizeAppAccess } from "@/lib/app-access";
-import { normalizePayload, getClientIp } from "@/lib/proxy-helpers";
+import { describeDbError, normalizePayload, getClientIp } from "@/lib/proxy-helpers";
+import { findInsertProblem, findUpdateProblem } from "@/lib/row-limits";
 import { NextResponse } from "next/server";
 
 type RouteParams = {
@@ -60,7 +61,7 @@ export async function GET(request: Request, { params }: RouteParams) {
         { status: 503 }
       );
     }
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error: describeDbError(error, entity) }, { status: 400 });
   }
 
   const rows = publicColumns
@@ -89,10 +90,13 @@ export async function POST(request: Request, { params }: RouteParams) {
   }
 
   const supabase = await createInsforgeServer();
+  const problem = await findInsertProblem(supabase, tableName, normResult.data);
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+
   const { data, error } = await supabase.from(tableName).insert(normResult.data).select().single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error: describeDbError(error, entity) }, { status: 400 });
   }
 
   return NextResponse.json(data, { status: 201 });
@@ -128,6 +132,9 @@ export async function PUT(request: Request, { params }: RouteParams) {
   const { id: _unusedId, created_at: _unusedCreatedAt, ...updateFields } = normalizedBody;
 
   const supabase = await createInsforgeServer();
+  const problem = await findUpdateProblem(supabase, tableName, id, updateFields);
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+
   const { data, error } = await supabase
     .from(tableName)
     .update(updateFields)
@@ -136,7 +143,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error: describeDbError(error, entity) }, { status: 400 });
   }
 
   return NextResponse.json(data);
@@ -180,7 +187,7 @@ export async function DELETE(request: Request, { params }: RouteParams) {
   const { error } = await supabase.from(tableName).delete().eq("id", id);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.json({ error: describeDbError(error, entity) }, { status: 400 });
   }
 
   return NextResponse.json({ success: true });

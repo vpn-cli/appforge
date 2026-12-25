@@ -25,6 +25,10 @@ export const APP_WRITES_PER_MINUTE = 60;
 // An app needs 1 to 10 tables.
 export const NEW_TABLES_DAILY_LIMIT = 100;
 
+// Rows that one person adds, changes or deletes. A page only reads; rows come in through the data route.
+export const ROW_WRITES_PER_MINUTE = 120;
+export const ROW_WRITES_DAILY_LIMIT = 5000;
+
 /** Reads a limit from the settings. A missing or unreadable value means the default. */
 function readLimit(value: string | undefined, fallback: number): number {
   const parsed = value ? parseInt(value, 10) : NaN;
@@ -204,6 +208,15 @@ export async function checkSiteCopilotLimit(): Promise<LimitResult> {
 
 const appWrites = createLimiter("appforge:app_writes", 60, () => APP_WRITES_PER_MINUTE);
 const newTablesDaily = createLimiter("appforge:new_tables_daily", DAY_SECONDS, () => NEW_TABLES_DAILY_LIMIT);
+
+const rowWrites = createLimiter("appforge:row_writes", 60, () => ROW_WRITES_PER_MINUTE);
+const rowWritesDaily = createLimiter("appforge:row_writes_daily", DAY_SECONDS, () => ROW_WRITES_DAILY_LIMIT);
+
+/** Counts one change to the rows of a person, for this minute and for today. */
+export async function checkRowWriteLimit(userId: string): Promise<LimitResult> {
+  const pace = await rowWrites(userId);
+  return pace.success ? rowWritesDaily(`${userId}:${today()}`) : pace;
+}
 
 export const TOO_MANY_CHANGES = "Too many changes in a short time. Please wait a minute and try again.";
 
