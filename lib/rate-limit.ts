@@ -13,7 +13,17 @@ export const PUBLIC_READ_RATE_LIMIT_WINDOW_MS = PUBLIC_READ_RATE_LIMIT_WINDOW_SE
 
 export const DEFAULT_GUEST_COPILOT_IP_LIMIT = 5;
 export const DEFAULT_GUEST_COPILOT_IP_WINDOW_SECONDS = 3600;
+export const DEFAULT_GUEST_COPILOT_IP_DAILY_LIMIT = 10;
 export const DEFAULT_GUEST_COPILOT_DAILY_CAP = 25;
+
+function getGuestCopilotLimits(): { ipLimit: number; ipDailyLimit: number; dailyCap: number } {
+  const read = (value: string | undefined, fallback: number) => (value ? parseInt(value, 10) : fallback);
+  return {
+    ipLimit: read(process.env.GUEST_COPILOT_IP_LIMIT, DEFAULT_GUEST_COPILOT_IP_LIMIT),
+    ipDailyLimit: read(process.env.GUEST_COPILOT_IP_DAILY_LIMIT, DEFAULT_GUEST_COPILOT_IP_DAILY_LIMIT),
+    dailyCap: read(process.env.GUEST_COPILOT_DAILY_CAP, DEFAULT_GUEST_COPILOT_DAILY_CAP),
+  };
+}
 
 // Determine if we have Upstash Redis access wired seamlessly via environment boundaries
 const hasUpstashKeys = !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -38,6 +48,7 @@ export function resolveClientIp(req: Request): string {
 let ratelimit: Ratelimit | null = null;
 let publicReadRatelimit: Ratelimit | null = null;
 let guestIpRatelimit: Ratelimit | null = null;
+let guestIpDailyRatelimit: Ratelimit | null = null;
 let guestDailyRatelimit: Ratelimit | null = null;
 
 if (hasUpstashKeys) {
@@ -61,17 +72,18 @@ if (hasUpstashKeys) {
     prefix: "appforge:public_read",
   });
 
-  const ipLimit = process.env.GUEST_COPILOT_IP_LIMIT
-    ? parseInt(process.env.GUEST_COPILOT_IP_LIMIT, 10)
-    : DEFAULT_GUEST_COPILOT_IP_LIMIT;
-  const dailyCap = process.env.GUEST_COPILOT_DAILY_CAP
-    ? parseInt(process.env.GUEST_COPILOT_DAILY_CAP, 10)
-    : DEFAULT_GUEST_COPILOT_DAILY_CAP;
+  const { ipLimit, ipDailyLimit, dailyCap } = getGuestCopilotLimits();
 
   guestIpRatelimit = new Ratelimit({
     redis,
     limiter: Ratelimit.slidingWindow(ipLimit, `${DEFAULT_GUEST_COPILOT_IP_WINDOW_SECONDS} s`),
     prefix: "appforge:guest_copilot_ip",
+  });
+
+  guestIpDailyRatelimit = new Ratelimit({
+    redis,
+    limiter: Ratelimit.fixedWindow(ipDailyLimit, "86400 s"),
+    prefix: "appforge:guest_copilot_ip_daily",
   });
 
   guestDailyRatelimit = new Ratelimit({
@@ -85,6 +97,7 @@ if (hasUpstashKeys) {
 const ipMap = new Map<string, { count: number; resetTime: number }>();
 const publicReadIpMap = new Map<string, { count: number; resetTime: number }>();
 const guestIpMap = new Map<string, { count: number; resetTime: number }>();
+const guestIpDailyMap = new Map<string, { count: number; resetTime: number }>();
 const guestDailyMap = new Map<string, { count: number; resetTime: number }>();
 
 function limitInMemory(
@@ -143,19 +156,15 @@ export type GuestLimitResult = {
   limit: number;
   remaining: number;
   reset: number;
-  reason?: "ip_limit" | "global_daily_cap";
+  reason?: "ip_limit" | "ip_daily_limit" | "global_daily_cap";
 };
 
 export async function checkGuestCopilotLimit(ip: string): Promise<GuestLimitResult> {
-  const ipLimit = process.env.GUEST_COPILOT_IP_LIMIT
-    ? parseInt(process.env.GUEST_COPILOT_IP_LIMIT, 10)
-    : DEFAULT_GUEST_COPILOT_IP_LIMIT;
-  const dailyCap = process.env.GUEST_COPILOT_DAILY_CAP
-    ? parseInt(process.env.GUEST_COPILOT_DAILY_CAP, 10)
-    : DEFAULT_GUEST_COPILOT_DAILY_CAP;
+  const { ipLimit, ipDailyLimit, dailyCap } = getGuestCopilotLimits();
+  const day = new Date().toISOString().slice(0, 10);
 
-  // 1. Check Per-IP Limit (x-real-ip). It comes first, so requests refused here
-  // never count against the day that all guests share.
+  // 1. Check Per-IP Limit (x-real-ip). Both IP limits come before the global cap, so requests
+  // refused for one IP never count against the day that all guests share.
   let ipRes: { success: boolean; limit: number; remaining: number; reset: number };
   if (guestIpRatelimit) {
     ipRes = await guestIpRatelimit.limit(ip);
@@ -173,8 +182,28 @@ export async function checkGuestCopilotLimit(ip: string): Promise<GuestLimitResu
     };
   }
 
-  // 2. Check Global Daily Cap across all logged-out users
-  const dayKey = `global:${new Date().toISOString().slice(0, 10)}`;
+  // 2. Check Per-IP Daily Limit. Without it, one IP that stays under the hourly limit
+  // could still use up the global cap within a few hours.
+  const ipDayKey = `${ip}:${day}`;
+  let ipDailyRes: { success: boolean; limit: number; remaining: number; reset: number };
+  if (guestIpDailyRatelimit) {
+    ipDailyRes = await guestIpDailyRatelimit.limit(ipDayKey);
+  } else {
+    ipDailyRes = limitInMemory(guestIpDailyMap, ipDayKey, ipDailyLimit, 86400000);
+  }
+
+  if (!ipDailyRes.success) {
+    return {
+      success: false,
+      limit: ipDailyLimit,
+      remaining: 0,
+      reset: ipDailyRes.reset,
+      reason: "ip_daily_limit",
+    };
+  }
+
+  // 3. Check Global Daily Cap across all logged-out users
+  const dayKey = `global:${day}`;
   let dailyRes: { success: boolean; limit: number; remaining: number; reset: number };
   if (guestDailyRatelimit) {
     dailyRes = await guestDailyRatelimit.limit(dayKey);
@@ -203,4 +232,5 @@ export async function checkGuestCopilotLimit(ip: string): Promise<GuestLimitResu
 export function resetGuestCopilotLimitsForTesting() {
   guestDailyMap.clear();
   guestIpMap.clear();
+  guestIpDailyMap.clear();
 }

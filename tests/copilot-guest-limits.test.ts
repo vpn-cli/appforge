@@ -4,6 +4,7 @@ import {
   resetGuestCopilotLimitsForTesting,
   resolveClientIp,
   DEFAULT_GUEST_COPILOT_IP_LIMIT,
+  DEFAULT_GUEST_COPILOT_IP_DAILY_LIMIT,
   DEFAULT_GUEST_COPILOT_DAILY_CAP,
 } from "@/lib/rate-limit";
 
@@ -24,6 +25,7 @@ describe("Copilot Guest Exposure & Rate Limiting", () => {
     resetGuestCopilotLimitsForTesting();
     mockUserId = null;
     delete process.env.GUEST_COPILOT_IP_LIMIT;
+    delete process.env.GUEST_COPILOT_IP_DAILY_LIMIT;
     delete process.env.GUEST_COPILOT_DAILY_CAP;
   });
 
@@ -83,6 +85,46 @@ describe("Copilot Guest Exposure & Rate Limiting", () => {
       expect(otherGuest.reason).toBeUndefined();
       expect(otherGuest.success).toBe(true);
     });
+
+    describe("daily limit per IP", () => {
+      const HOUR = 3600 * 1000;
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-12-25T00:00:00Z"));
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it("stops an IP that stays under the hourly limit but asks all day", async () => {
+        let allowed = 0;
+        let last = await checkGuestCopilotLimit("203.0.113.40");
+        if (last.success) allowed++;
+        for (let request = 1; request < 30; request++) {
+          if (request % DEFAULT_GUEST_COPILOT_IP_LIMIT === 0) {
+            vi.setSystemTime(Date.now() + HOUR + 1000); // a new hourly window
+          }
+          last = await checkGuestCopilotLimit("203.0.113.40");
+          if (last.success) allowed++;
+        }
+
+        expect(allowed).toBe(DEFAULT_GUEST_COPILOT_IP_DAILY_LIMIT);
+        expect(last).toMatchObject({ success: false, remaining: 0, reason: "ip_daily_limit" });
+        expect((await checkGuestCopilotLimit("203.0.113.41")).success).toBe(true);
+      });
+
+      it("lets the IP ask again on the next day", async () => {
+        process.env.GUEST_COPILOT_IP_DAILY_LIMIT = "2";
+        vi.setSystemTime(new Date("2026-12-25T20:00:00Z"));
+        await checkGuestCopilotLimit("203.0.113.42");
+        await checkGuestCopilotLimit("203.0.113.42");
+        expect((await checkGuestCopilotLimit("203.0.113.42")).reason).toBe("ip_daily_limit");
+
+        vi.setSystemTime(new Date("2026-12-26T00:00:01Z"));
+        expect((await checkGuestCopilotLimit("203.0.113.42")).success).toBe(true);
+      });
+    });
   });
 
   describe("checkGuestCopilotLimit with Upstash", () => {
@@ -93,7 +135,16 @@ describe("Copilot Guest Exposure & Rate Limiting", () => {
       vi.resetModules();
     });
 
-    it("does not touch the daily counter when the IP is refused", async () => {
+    const HOURLY = "appforge:guest_copilot_ip";
+    const DAILY = "appforge:guest_copilot_ip_daily";
+    const ALL_GUESTS = "appforge:guest_copilot_daily";
+
+    it.each([
+      { refusedBy: HOURLY, reason: "ip_limit", asks: [HOURLY] },
+      { refusedBy: DAILY, reason: "ip_daily_limit", asks: [HOURLY, DAILY] },
+      { refusedBy: ALL_GUESTS, reason: "global_daily_cap", asks: [HOURLY, DAILY, ALL_GUESTS] },
+      { refusedBy: "nobody", reason: undefined, asks: [HOURLY, DAILY, ALL_GUESTS] },
+    ])("asks no further counter once refused by $refusedBy", async ({ refusedBy, reason, asks }) => {
       const asked: string[] = [];
       vi.doMock("@upstash/redis", () => ({ Redis: class {} }));
       vi.doMock("@upstash/ratelimit", () => ({
@@ -106,7 +157,7 @@ describe("Copilot Guest Exposure & Rate Limiting", () => {
           }
           async limit() {
             asked.push(this.prefix);
-            return { success: this.prefix !== "appforge:guest_copilot_ip", limit: 5, remaining: 0, reset: 1 };
+            return { success: this.prefix !== refusedBy, limit: 5, remaining: 0, reset: 1 };
           }
         },
       }));
@@ -117,8 +168,9 @@ describe("Copilot Guest Exposure & Rate Limiting", () => {
       const upstash = await import("@/lib/rate-limit");
       const res = await upstash.checkGuestCopilotLimit("203.0.113.30");
 
-      expect(res.reason).toBe("ip_limit");
-      expect(asked).toEqual(["appforge:guest_copilot_ip"]);
+      expect(res.success).toBe(refusedBy === "nobody");
+      expect(res.reason).toBe(reason);
+      expect(asked).toEqual(asks);
     });
   });
 
