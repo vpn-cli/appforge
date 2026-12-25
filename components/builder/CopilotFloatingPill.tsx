@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
+import { isNotAPage } from "@/lib/copilot-output";
 
 type CopilotFloatingPillProps = {
   isOpen: boolean;
@@ -219,6 +220,11 @@ export function CopilotFloatingPill({
         }
 
         const finalArray = Array.isArray(parsed) ? parsed : [parsed];
+        if (isNotAPage(finalArray)) {
+          throw new Error(
+            "Copilot did not return a page. Your page was not changed. Please try a different prompt."
+          );
+        }
 
         // If no top-level "app" field was provided, infer from first Header component
         if (!extractedAppName && Array.isArray(finalArray)) {

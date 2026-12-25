@@ -1,4 +1,4 @@
-import { validateComponentNode } from "./validation";
+import { ComponentSchemas, validateComponentNode } from "./validation";
 
 // Same limit as CopilotFloatingPill and actions/schema.ts
 const ENTITY_NAME_MAX_LENGTH = 22;
@@ -40,6 +40,22 @@ function getComponents(parsed: unknown): unknown[] {
   if (isRecord(firstPage) && Array.isArray(firstPage.components)) return firstPage.components;
   if (Array.isArray(parsed.components)) return parsed.components;
   return [parsed];
+}
+
+/**
+ * True when an answer is JSON but not a page, such as {"error":"I cannot help"}: it has parts,
+ * and none of them is a known component. An empty list is a page (the user can ask for that).
+ */
+export function isNotAPage(components: unknown[]): boolean {
+  return (
+    components.length > 0 &&
+    !components.some(
+      (component) =>
+        isRecord(component) &&
+        typeof component.type === "string" &&
+        Object.hasOwn(ComponentSchemas, component.type)
+    )
+  );
 }
 
 /**
