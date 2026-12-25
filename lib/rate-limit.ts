@@ -173,17 +173,26 @@ export const publicReadRateLimit = {
 
 export type LimitResult = { success: boolean; limit: number; remaining: number; reset: number };
 
-/** A counter with a fixed window: in Upstash when it is set up, else in memory. */
+/**
+ * A counter with a fixed window: in Upstash when it is set up, else in memory. The memory of this
+ * server also counts while Upstash fails, so nobody loses work because of it.
+ */
 function createLimiter(prefix: string, seconds: number, getMax: () => number) {
   const store = new Map<string, { count: number; resetTime: number }>();
   const upstash = redis
     ? new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(getMax(), `${seconds} s`), prefix })
     : null;
 
-  return async (key: string, cost: number = 1): Promise<LimitResult> =>
-    upstash
-      ? await upstash.limit(key, { rate: cost })
-      : limitInMemory(store, key, getMax(), seconds * 1000, cost);
+  return async (key: string, cost: number = 1): Promise<LimitResult> => {
+    if (upstash) {
+      try {
+        return await upstash.limit(key, { rate: cost });
+      } catch (error) {
+        console.error(`[Rate limit] Upstash failed for ${prefix}, this server counts alone:`, error);
+      }
+    }
+    return limitInMemory(store, key, getMax(), seconds * 1000, cost);
+  };
 }
 
 const DAY_SECONDS = 86400;
