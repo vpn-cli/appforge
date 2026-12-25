@@ -1,8 +1,11 @@
 "use server";
 // Acts as a parser for the app config and generates DDL commands for the app
+import { auth } from "@clerk/nextjs/server";
 import { createInsforgeServer } from "@/lib/insforge-server";
 import { authorizeAppAccess } from "@/lib/app-access";
 import { isSandboxAppId } from "@/lib/sandbox";
+import { findConfigProblem } from "@/lib/config-limits";
+import { checkAppWriteLimit, checkNewTablesLimit, TOO_MANY_CHANGES } from "@/lib/rate-limit";
 
 // Whitelist of valid PostgreSQL column types for runtime entities
 const COLUMN_TYPE_WHITELIST: Record<string, string> = {
@@ -43,6 +46,30 @@ export async function syncAppSchema(appId: string, entities: unknown, userId: st
 
   if (!entities || typeof entities !== "object") {
     return { success: false, message: "No entities defined in config." };
+  }
+
+  // Count for the signed-in person: the userId above comes from the caller
+  const { userId: signedInId } = await auth();
+  if (!signedInId) return { success: false, message: "Unauthorized" };
+  if (!(await checkAppWriteLimit(signedInId)).success) return { success: false, message: TOO_MANY_CHANGES };
+
+  // The tables this app already has. They stay usable above a limit; only new ones are refused.
+  const { data: registered } = await supabase
+    .from("app_schemas")
+    .select("table_name, schema_definition")
+    .eq("app_id", appId);
+  const tablePrefix = `app_${appId.replace(/-/g, "_")}_`; // older rows hold the full table name
+  const knownTables = new Map<string, unknown>(
+    (registered ?? []).map((row) => [String(row.table_name).replace(tablePrefix, ""), row.schema_definition])
+  );
+  const problem = findConfigProblem({ entities }, { entities: Object.fromEntries(knownTables) });
+  if (problem) return { success: false, message: problem };
+
+  const newTables = Object.keys(entities).filter(
+    (name) => !knownTables.has(name.replace(/[^a-zA-Z0-9_]/g, "").toLowerCase())
+  ).length;
+  if (newTables > 0 && !(await checkNewTablesLimit(signedInId, newTables)).success) {
+    return { success: false, message: "You have made too many new tables today. Please try again tomorrow." };
   }
 
   for (const [entityName, fields] of Object.entries(entities)) {

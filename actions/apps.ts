@@ -6,6 +6,8 @@ import { auth } from "@clerk/nextjs/server";
 import { syncAppSchema } from "@/actions/schema";
 import { normalizeConfigFieldNames } from "@/lib/config-normalizer";
 import { isSandboxAppId } from "@/lib/sandbox";
+import { APPS_PER_PERSON, findConfigProblem, isRecord } from "@/lib/config-limits";
+import { checkAppWriteLimit, TOO_MANY_CHANGES } from "@/lib/rate-limit";
 
 /**
  * Resolves the authenticated user ID.
@@ -24,6 +26,45 @@ async function getAuthOrBypass() {
   if (userId) return { userId, isBypass: false };
 
   return { userId: null, isBypass: false };
+}
+
+type InsforgeServer = Awaited<ReturnType<typeof createInsforgeServer>>;
+
+const NAME_MAX_LENGTH = 100;
+
+/** Says why this person cannot make another app now, or null. */
+async function findNewAppProblem(supabase: InsforgeServer, userId: string): Promise<string | null> {
+  if (!(await checkAppWriteLimit(userId)).success) return TOO_MANY_CHANGES;
+
+  const { count } = await supabase
+    .from("apps")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId);
+  return (count ?? 0) >= APPS_PER_PERSON
+    ? `You have reached the limit of ${APPS_PER_PERSON} apps. Please delete an app that you no longer need.`
+    : null;
+}
+
+/** Reads the text of the editor. Throws when it is not JSON or not an object. */
+function parseConfig(configStr: string): Record<string, unknown> {
+  const config: unknown = JSON.parse(configStr);
+  if (!isRecord(config)) throw new Error("The config of an app must be an object");
+  return normalizeConfigFieldNames(config);
+}
+
+/** Refuses a config that is over a limit, before anything is written. */
+async function refuseConfig(supabase: InsforgeServer, appId: string, userId: string, config: unknown) {
+  if (!(await checkAppWriteLimit(userId)).success) return { error: TOO_MANY_CHANGES, status: 429 };
+  if (!findConfigProblem(config)) return null;
+
+  const { data: app } = await supabase
+    .from("apps")
+    .select("config")
+    .eq("id", appId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  const error = findConfigProblem(config, app?.config);
+  return error ? { error, status: 400 } : null;
 }
 
 export async function getUserApps() {
@@ -160,6 +201,9 @@ export async function createApp(prompt?: string) {
     redirect(`/builder/template-blank${querySuffix}`);
   }
 
+  const problem = await findNewAppProblem(supabase, userId);
+  if (problem) return { success: false, error: problem };
+
   const appName = prompt ? prompt.trim().slice(0, 36) : "Untitled App";
 
   const { data, error } = await supabase
@@ -187,6 +231,9 @@ export async function createAppFromTemplate(templateId: string) {
   if (!userId || isBypass) {
     redirect(`/builder/template-${templateId}`);
   }
+
+  const problem = await findNewAppProblem(supabase, userId);
+  if (problem) return { success: false, error: problem };
 
   // Determine template initial configuration
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -295,13 +342,16 @@ export async function saveAppConfig(appId: string, configStr: string) {
 
   let rawConfig: any = {};
   try {
-    rawConfig = normalizeConfigFieldNames(JSON.parse(configStr));
+    rawConfig = parseConfig(configStr);
   } catch {
     return {
       success: false,
       error: "Invalid JSON configuration. Cannot save.",
     };
   }
+
+  const refusal = await refuseConfig(supabase, appId, userId, rawConfig);
+  if (refusal) return { success: false, ...refusal };
 
   // Save the configuration to the apps table
   const { data: updatedRows, error: saveError } = await supabase
@@ -369,10 +419,13 @@ export async function publishAppConfig(appId: string, configStr: string) {
 
   let rawConfig: any = {};
   try {
-    rawConfig = normalizeConfigFieldNames(JSON.parse(configStr));
+    rawConfig = parseConfig(configStr);
   } catch {
     return { success: false, error: "Invalid json format." };
   }
+
+  const refusal = await refuseConfig(supabase, appId, userId, rawConfig);
+  if (refusal) return { success: false, ...refusal };
 
   const { data: updatedRows, error } = await supabase
     .from("apps")
@@ -457,9 +510,11 @@ export async function renameApp(appId: string, newName: string) {
   if (isBypass) return { success: true };
   if (!userId) throw new Error("Unauthorized");
 
+  if (!(await checkAppWriteLimit(userId)).success) throw new Error(TOO_MANY_CHANGES);
+
   const { data: updatedRows, error } = await supabase
     .from("apps")
-    .update({ name: newName })
+    .update({ name: String(newName).trim().slice(0, NAME_MAX_LENGTH) })
     .eq("id", appId)
     .eq("user_id", userId)
     .select("id");

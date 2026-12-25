@@ -111,7 +111,10 @@ export function TemplatesView() {
                 </Button>
 
                 <form
-                  action={createAppFromTemplate.bind(null, tpl.id)}
+                  action={async () => {
+                    const res = await createAppFromTemplate(tpl.id);
+                    if (res?.error) alert(res.error);
+                  }}
                   className="flex-1"
                 >
                   <Button

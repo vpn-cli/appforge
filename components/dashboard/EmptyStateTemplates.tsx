@@ -148,8 +148,9 @@ export function EmptyStateTemplates() {
 
   const handleUseTemplate = (templateId: string) => {
     if (isPending) return;
-    startTransition(() => {
-      createAppFromTemplate(templateId);
+    startTransition(async () => {
+      const res = await createAppFromTemplate(templateId);
+      if (res?.error) alert(res.error);
     });
   };
 

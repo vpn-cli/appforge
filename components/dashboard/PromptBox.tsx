@@ -31,7 +31,8 @@ export function PromptBox({ isPending }: Props) {
 
     setIsSubmitting(true);
     try {
-      await createApp(targetPrompt);
+      const res = await createApp(targetPrompt);
+      if (res?.error) alert(res.error);
     } catch {
       // In bypass or fallback, navigate directly with query param
       router.push(`/builder/mock-new-id?prompt=${encodeURIComponent(targetPrompt)}`);

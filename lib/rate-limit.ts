@@ -20,6 +20,11 @@ export const DEFAULT_USER_COPILOT_DAILY_LIMIT = 100;
 // All people together, guests included: the most the AI keys can be asked in one day.
 export const DEFAULT_SITE_COPILOT_DAILY_CAP = 500;
 
+// Saves, publishes, new apps and new names of one person. A save with tables counts as two.
+export const APP_WRITES_PER_MINUTE = 60;
+// An app needs 1 to 10 tables.
+export const NEW_TABLES_DAILY_LIMIT = 100;
+
 /** Reads a limit from the settings. A missing or unreadable value means the default. */
 function readLimit(value: string | undefined, fallback: number): number {
   const parsed = value ? parseInt(value, 10) : NaN;
@@ -195,6 +200,21 @@ export async function checkUserCopilotLimit(userId: string): Promise<LimitResult
 /** Counts one AI request for the whole site. Ask it last, so refused requests never use up the day of others. */
 export async function checkSiteCopilotLimit(): Promise<LimitResult> {
   return siteCopilotDaily(`global:${today()}`);
+}
+
+const appWrites = createLimiter("appforge:app_writes", 60, () => APP_WRITES_PER_MINUTE);
+const newTablesDaily = createLimiter("appforge:new_tables_daily", DAY_SECONDS, () => NEW_TABLES_DAILY_LIMIT);
+
+export const TOO_MANY_CHANGES = "Too many changes in a short time. Please wait a minute and try again.";
+
+/** Counts one change to the apps of a person. */
+export async function checkAppWriteLimit(userId: string): Promise<LimitResult> {
+  return appWrites(userId);
+}
+
+/** Counts the tables that a person adds today. */
+export async function checkNewTablesLimit(userId: string, tables: number): Promise<LimitResult> {
+  return newTablesDaily(`${userId}:${today()}`, tables);
 }
 
 export type GuestLimitResult = {

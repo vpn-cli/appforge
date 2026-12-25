@@ -54,7 +54,8 @@ export function DashboardView({ initialApps }: Props) {
     if (isPending) return;
     startTransition(async () => {
       try {
-        await createApp();
+        const res = await createApp();
+        if (res?.error) alert(res.error);
       } catch {
         router.push("/builder/mock-new-id");
       }
