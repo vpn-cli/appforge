@@ -78,13 +78,12 @@ export function buildCopilotUserPrompt(prompt: string, currentComponents: unknow
 }
 
 /**
- * Redis cache key for a copilot request. Includes the prompt version and, when edit
- * context is present, a hash of the current page, so the same follow-up prompt on two
- * different pages never shares a cached answer.
+ * Redis cache key for a copilot request: a hash of the prompt version, the prompt and the current
+ * page (null without one), so the same follow-up prompt on two different pages never shares a
+ * cached answer. It hashes a JSON list, which keeps the parts apart whatever text they hold.
  */
 export function buildCopilotCacheKey(prompt: string, currentComponents: unknown[] | null = null): string {
-  const base = `copilot_cache:${PROMPT_VERSION}:${normalizePromptForCache(prompt)}`;
-  if (!currentComponents || currentComponents.length === 0) return base;
-  const pageHash = createHash("sha256").update(JSON.stringify(currentComponents)).digest("hex").slice(0, 16);
-  return `${base}:page:${pageHash}`;
+  const page = currentComponents && currentComponents.length > 0 ? currentComponents : null;
+  const parts = JSON.stringify([PROMPT_VERSION, normalizePromptForCache(prompt), page]);
+  return `copilot_cache:${createHash("sha256").update(parts).digest("hex")}`;
 }

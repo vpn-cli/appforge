@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
 import {
   sanitizeCurrentComponents,
@@ -5,7 +6,7 @@ import {
   buildCopilotCacheKey,
   MAX_CURRENT_COMPONENTS_CHARS,
 } from "@/lib/copilot-context";
-import { COPILOT_SYSTEM_PROMPT, PROMPT_VERSION } from "@/lib/copilot-prompt";
+import { COPILOT_SYSTEM_PROMPT } from "@/lib/copilot-prompt";
 
 const page = [
   { type: "Header", title: "Pricing", size: "lg" },
@@ -34,14 +35,21 @@ describe("Copilot edit context (follow-up prompts edit instead of replace)", () 
     expect(msg.endsWith("Add a table below the cards")).toBe(true);
   });
 
-  it("cache key is versioned and differs per page for the same follow-up prompt", () => {
+  it("cache key differs per page for the same follow-up prompt", () => {
     const plain = buildCopilotCacheKey("Add a table", null);
-    expect(plain).toBe(`copilot_cache:${PROMPT_VERSION}:add a table`);
     const a = buildCopilotCacheKey("Add a table", page);
     const b = buildCopilotCacheKey("Add a table", [page[0]]);
-    expect(a.startsWith(plain + ":page:")).toBe(true);
-    expect(a).not.toBe(b);
-    expect(buildCopilotCacheKey("Add a table", page)).toBe(a);
+    expect(new Set([plain, a, b]).size).toBe(3);
+    expect(buildCopilotCacheKey("  add a TABLE!", page)).toBe(a);
+  });
+
+  it("cache key has a fixed length and holds no prompt text", () => {
+    expect(buildCopilotCacheKey("Payroll for Jane Doe", page)).toMatch(/^copilot_cache:[0-9a-f]{64}$/);
+  });
+
+  it("no prompt text gives the cache key of a prompt with a page", () => {
+    const pageHash = createHash("sha256").update(JSON.stringify(page)).digest("hex").slice(0, 16);
+    expect(buildCopilotCacheKey(`Add a table:page:${pageHash}`)).not.toBe(buildCopilotCacheKey("Add a table", page));
   });
 
   it("system prompt tells the model how to edit a CURRENT_PAGE", () => {
