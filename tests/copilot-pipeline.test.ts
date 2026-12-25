@@ -131,6 +131,29 @@ describe("PHASE 2 — Copilot Pipeline & Failover Hardening", () => {
   // 3. Multi-Provider Streaming & Failover Only Before First Chunk
   // =========================================================================
   describe("Streaming Pipeline Failover Semantics", () => {
+    it("asks each provider for an answer no longer than its own limit", async () => {
+      mockStreamTextFn.mockImplementationOnce(() => {
+        throw new Error("Groq 429");
+      });
+      mockStreamTextFn.mockImplementationOnce(() => ({
+        textStream: (async function* () {
+          yield "[]";
+        })(),
+      }));
+
+      const stream = createCopilotStream({
+        prompt: "Build a CRM",
+        systemPrompt: "system",
+        providers: [
+          { name: "Groq", model: "groq" as unknown as CopilotProvider["model"], maxOutputTokens: 5000 },
+          { name: "Gemini", model: "gemini" as unknown as CopilotProvider["model"], maxOutputTokens: 13192 },
+        ],
+      });
+      await new Response(stream).text();
+
+      expect(mockStreamTextFn.mock.calls.map(([options]) => options.maxOutputTokens)).toEqual([5000, 13192]);
+    });
+
     it("fails over to secondary provider when primary fails BEFORE the first chunk is sent", async () => {
       // Provider 1 fails immediately before yielding any chunks
       mockStreamTextFn.mockImplementationOnce(() => {

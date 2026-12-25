@@ -5,6 +5,8 @@ import { isUsableCopilotAnswer } from "./copilot-output";
 export interface CopilotProvider {
   name: string;
   model: LanguageModel;
+  /** Highest length of one answer. Left out: the default of the model. */
+  maxOutputTokens?: number;
 }
 
 export interface CopilotPipelineOptions {
@@ -61,6 +63,7 @@ export function createCopilotStream(
             system: systemPrompt,
             prompt,
             temperature,
+            maxOutputTokens: currentProvider.maxOutputTokens,
           });
 
           const iterator = responseResult.textStream[Symbol.asyncIterator]();
