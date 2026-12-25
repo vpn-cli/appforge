@@ -25,9 +25,8 @@ CREATE TABLE validation_logs (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- RLS Enabled
+-- RLS Enabled with NO public policies: all access restricted to service_role via Server Actions / proxy handlers
 ALTER TABLE validation_logs ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Allow Nextjs Server Actions on validation_logs" ON validation_logs FOR ALL USING (true);
 
 -- Table: app_schemas
 CREATE TABLE app_schemas (
