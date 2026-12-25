@@ -282,4 +282,56 @@ describe("PHASE 2 — Copilot Pipeline & Failover Hardening", () => {
       expect(mockStreamTextFn).toHaveBeenCalledTimes(1);
     });
   });
+
+  // =========================================================================
+  // 4. Only a usable answer is cached
+  // =========================================================================
+  describe("Caching of answers", () => {
+    async function cachedAfter(answer: string): Promise<string[]> {
+      mockStreamTextFn.mockImplementationOnce(() => ({
+        textStream: (async function* () {
+          yield answer.slice(0, 5);
+          yield answer.slice(5);
+        })(),
+      }));
+      const cached: string[] = [];
+      const stream = createCopilotStream({
+        prompt: "build dashboard",
+        providers: [{ name: "Groq Primary", model: {} as any }],
+        systemPrompt: "sys",
+        onCacheSet: async (_key, value) => {
+          cached.push(value);
+        },
+      });
+      expect(await new Response(stream).text()).toBe(answer); // the user still gets the full answer
+      return cached;
+    }
+
+    const header = '{"type":"Header","title":"Sales"}';
+
+    it.each([
+      ["a plain array of parts", `[${header}]`],
+      ["an array in a markdown fence", `\`\`\`json\n[${header}]\n\`\`\``],
+      ["an array after a short sentence", `Here is the page:\n[${header}]`],
+      ["a full app config", `{"app":"Sales","pages":[{"components":[${header}]}]}`],
+      ["an object with components", `{"components":[${header}]}`],
+      ["a single part", header],
+    ])("caches %s", async (_name, answer) => {
+      expect(await cachedAfter(answer)).toEqual([answer]);
+    });
+
+    it.each([
+      ["a refusal in words", "I'm sorry, but I can't help with that request."],
+      ["a refusal in JSON", '{"error":"I cannot help with that request."}'],
+      ["an answer that was cut off", '[{"type":"Header","title":"Sal'],
+      ["an empty page", "[]"],
+      ["a page with one invalid part", `[${header},{"type":"Carousel3D"}]`],
+      [
+        "an entity name that the builder refuses",
+        '[{"type":"DataTable","entity":"an_entity_name_that_is_too_long","columns":["name"]}]',
+      ],
+    ])("does not cache %s", async (_name, answer) => {
+      expect(await cachedAfter(answer)).toEqual([]);
+    });
+  });
 });

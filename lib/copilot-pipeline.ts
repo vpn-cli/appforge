@@ -1,5 +1,6 @@
 import { streamText, LanguageModel } from "ai";
 import { buildCopilotCacheKey } from "./copilot-context";
+import { isUsableCopilotAnswer } from "./copilot-output";
 
 export interface CopilotProvider {
   name: string;
@@ -109,8 +110,9 @@ export function createCopilotStream(
             return;
           }
 
-          // 4. Stream completed successfully
-          if (onCacheSet && streamTextAccumulator.trim()) {
+          // 4. Stream completed successfully. Cache it only if the builder can use it, so a
+          // refusal or a cut-off answer is not repeated to everyone who sends the same prompt.
+          if (onCacheSet && isUsableCopilotAnswer(streamTextAccumulator)) {
             await onCacheSet(normalizedKey, streamTextAccumulator).catch((err) => {
               console.error("[Copilot Pipeline] Failed to cache completion:", err);
             });
