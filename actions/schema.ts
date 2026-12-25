@@ -156,7 +156,14 @@ export async function syncAppSchema(appId: string, entities: unknown, userId: st
 
     if (ddlError) {
       console.error("[syncAppSchema] Failed DDL execution:", ddlError);
-      return { success: false, message: ddlError.message };
+      // P0001 is a text that sql/rpc_ddl.sql writes for the owner. Other errors hold details of the database.
+      return {
+        success: false,
+        message:
+          ddlError.code === "P0001"
+            ? ddlError.message
+            : "The tables of this app could not be updated. Please try again.",
+      };
     }
 
     // Upsert a row in app_schemas after successful DDL using consistent validEntityName
@@ -173,7 +180,7 @@ export async function syncAppSchema(appId: string, entities: unknown, userId: st
 
     if (upsertError) {
       console.error("[syncAppSchema] Failed to upsert app_schemas:", upsertError);
-      return { success: false, message: `Failed to record schema definition: ${upsertError.message}` };
+      return { success: false, message: "The tables of this app could not be updated. Please try again." };
     }
   }
 

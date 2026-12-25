@@ -362,9 +362,10 @@ export async function saveAppConfig(appId: string, configStr: string) {
     .select("id");
 
   if (saveError) {
+    console.error("[saveAppConfig] failed:", saveError);
     return {
       success: false,
-      error: `Failed to save config: ${saveError.message}`,
+      error: "Failed to save config. Please try again.",
     };
   }
 
@@ -435,7 +436,8 @@ export async function publishAppConfig(appId: string, configStr: string) {
     .select("id, config");
 
   if (error) {
-    return { success: false, error: `Failed to publish app: ${error.message}` };
+    console.error("[publishAppConfig] failed:", error);
+    return { success: false, error: "Failed to publish app. Please try again." };
   }
 
   if (!updatedRows || updatedRows.length === 0) {
@@ -520,7 +522,8 @@ export async function renameApp(appId: string, newName: string) {
     .select("id");
 
   if (error) {
-    throw new Error(`Failed to rename app: ${error.message}`);
+    console.error("[renameApp] failed:", error);
+    throw new Error("Failed to rename app");
   }
 
   if (!updatedRows || updatedRows.length === 0) {
