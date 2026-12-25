@@ -9,13 +9,11 @@ import { preprocessStatusColorsMap } from "./status-colors";
  */
 export function normalizePromptForCache(prompt: string): string {
   if (!prompt || typeof prompt !== "string") return "";
-  return prompt
-    .toLowerCase()
-    .replace(/[\r\n\t]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[.?!,;:]+$/, "")
-    .trim();
+  const text = prompt.toLowerCase().replace(/\s+/g, " ").trim();
+  // A loop from the end: a pattern with "$" starts again at every punctuation mark in the text.
+  let end = text.length;
+  while (end > 0 && ".?!,;:".includes(text[end - 1])) end--;
+  return text.slice(0, end).trim();
 }
 
 // ============================================================================
