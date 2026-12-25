@@ -173,12 +173,14 @@ appforge/
 ```text
 User presses "Ask AI" via CopilotPanel
   ↓
-/api/copilot API Route extracts Prompt
+/api/copilot API Route checks the Prompt (text, at most 4,000 characters)
   ↓
-Upstash Ratelimit evaluated using 'x-forwarded-for' (IP Address)
+Upstash Ratelimit for one minute (signed-in person, or `x-real-ip` for a guest)
   ↓
-Cache Lookup via Upstash Redis (`copilot_cache:<prompt>`)
+Cache Lookup via Upstash Redis (`copilot_cache:<hash>`)
   ↓ (If Miss)
+Daily limits: one guest or person, then the whole site
+  ↓
 AI SDK issues system prompt to Groq (LPU)
   ↓
 Result is appended back directly into Redis (TTL 7days)
@@ -221,7 +223,7 @@ Authentication is natively enforced using **Clerk**.
 
 - **Mechanism:** Short-lived JWT Session logic brokered directly onto browser cookies.
 - **Root Middleware:** `middleware.ts` runs directly on the Vercel Edge. Unauthenticated users are hard-bounced back to the identity provider logic on all system modifications unless matched against the `createRouteMatcher` public list (`/builder/demo`, etc).
-- **Graceful Quota Locking:** Guests attempting sandbox usage are structurally blocked at 2 interactions (monitored globally via heavily decoupled localStorage + Server Rate Limiting parameters).
+- **Graceful Quota Locking:** Guests attempting sandbox usage are asked to sign in after 5 AI requests in an hour or 10 in a day (server-side limits, see `GUEST_COPILOT_*` below).
 
 ---
 
@@ -239,6 +241,11 @@ Authentication is natively enforced using **Clerk**.
 | `GEMINI_API_KEY_2` | Optional | `AIza...` | Tier 2 failover key ensuring zero-downtime structural capacity. |
 | `UPSTASH_REDIS_REST_URL` | Yes | `https://xx.upstash.io` | Connection URL for REST API Serverless KV fetching. |
 | `UPSTASH_REDIS_REST_TOKEN` | Yes | `AXXX...` | Security token allowing API validation to the DB cache tier. |
+| `GUEST_COPILOT_IP_LIMIT` | Optional | `5` | Copilot requests for one guest (IP address) in an hour. |
+| `GUEST_COPILOT_IP_DAILY_LIMIT` | Optional | `10` | Copilot requests for one guest (IP address) in a day. |
+| `GUEST_COPILOT_DAILY_CAP` | Optional | `25` | Copilot requests for all guests together in a day. |
+| `USER_COPILOT_DAILY_LIMIT` | Optional | `100` | Copilot requests for one signed-in person in a day. |
+| `SITE_COPILOT_DAILY_CAP` | Optional | `500` | Copilot requests for the whole site in a day, guests included. |
 | `NEXT_PUBLIC_SENTRY_DSN` | Optional | `https://xx@sentry.io/xx`| Application telemetry monitoring pipeline sink configurations |
 
 *(All secrets are kept secure within `.env.local` locally and mapped securely out into the Vercel variables GUI in prod.)*

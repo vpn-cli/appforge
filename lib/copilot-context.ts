@@ -5,6 +5,38 @@ import { PROMPT_VERSION } from "./copilot-prompt";
 /** Largest serialized page we will send back to the model as edit context. */
 export const MAX_CURRENT_COMPONENTS_CHARS = 16000;
 
+/** Two full pages of text. The longest prompt in evals/benchmark-prompts.json has 132 characters. */
+export const MAX_PROMPT_CHARS = 4000;
+
+export type CopilotRequest =
+  | { error: string }
+  | { error?: undefined; prompt: string; currentComponents: unknown[] | null };
+
+/** Checks the body of a request before anything is counted or sent. The builder shows the error text. */
+export function parseCopilotRequest(body: unknown): CopilotRequest {
+  const { prompt, currentComponents } = (body ?? {}) as { prompt?: unknown; currentComponents?: unknown };
+  if (prompt === undefined || prompt === null) return { error: "Missing prompt" };
+  if (typeof prompt !== "string") return { error: "The prompt must be text." };
+  if (!prompt.trim()) return { error: "Missing prompt" };
+  if (prompt.length > MAX_PROMPT_CHARS) {
+    return { error: `This prompt is too long. Please keep it under ${MAX_PROMPT_CHARS.toLocaleString("en-US")} characters.` };
+  }
+  return { prompt, currentComponents: sanitizeCurrentComponents(currentComponents) };
+}
+
+/**
+ * Room for an answer: 5,000 tokens is about 15,000 characters, as much as the largest page above,
+ * and 2.5 times the longest answer in the evals (1,997 tokens). With the system prompt it also
+ * stays below the 8,000 tokens a minute of the Groq base plan.
+ */
+const NEW_PAGE_OUTPUT_TOKENS = 5000;
+
+/** An edit returns the whole page again, so its answer may be longer by the page that was sent. */
+export function getMaxOutputTokens(currentComponents: unknown[] | null): number {
+  const pageChars = currentComponents ? JSON.stringify(currentComponents).length : 0;
+  return NEW_PAGE_OUTPUT_TOKENS + Math.ceil(pageChars / 3);
+}
+
 /**
  * Keeps only a plain array of component-like objects (each with a string `type`).
  * Anything else (wrong shape, too large, not serializable) yields null, which means

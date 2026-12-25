@@ -15,13 +15,22 @@ export const DEFAULT_GUEST_COPILOT_IP_LIMIT = 5;
 export const DEFAULT_GUEST_COPILOT_IP_WINDOW_SECONDS = 3600;
 export const DEFAULT_GUEST_COPILOT_IP_DAILY_LIMIT = 10;
 export const DEFAULT_GUEST_COPILOT_DAILY_CAP = 25;
+// Someone who builds a page asks 10 to 40 times on a busy day. Cached answers do not count.
+export const DEFAULT_USER_COPILOT_DAILY_LIMIT = 100;
+// All people together, guests included: the most the AI keys can be asked in one day.
+export const DEFAULT_SITE_COPILOT_DAILY_CAP = 500;
+
+/** Reads a limit from the settings. A missing or unreadable value means the default. */
+function readLimit(value: string | undefined, fallback: number): number {
+  const parsed = value ? parseInt(value, 10) : NaN;
+  return Number.isNaN(parsed) ? fallback : parsed;
+}
 
 function getGuestCopilotLimits(): { ipLimit: number; ipDailyLimit: number; dailyCap: number } {
-  const read = (value: string | undefined, fallback: number) => (value ? parseInt(value, 10) : fallback);
   return {
-    ipLimit: read(process.env.GUEST_COPILOT_IP_LIMIT, DEFAULT_GUEST_COPILOT_IP_LIMIT),
-    ipDailyLimit: read(process.env.GUEST_COPILOT_IP_DAILY_LIMIT, DEFAULT_GUEST_COPILOT_IP_DAILY_LIMIT),
-    dailyCap: read(process.env.GUEST_COPILOT_DAILY_CAP, DEFAULT_GUEST_COPILOT_DAILY_CAP),
+    ipLimit: readLimit(process.env.GUEST_COPILOT_IP_LIMIT, DEFAULT_GUEST_COPILOT_IP_LIMIT),
+    ipDailyLimit: readLimit(process.env.GUEST_COPILOT_IP_DAILY_LIMIT, DEFAULT_GUEST_COPILOT_IP_DAILY_LIMIT),
+    dailyCap: readLimit(process.env.GUEST_COPILOT_DAILY_CAP, DEFAULT_GUEST_COPILOT_DAILY_CAP),
   };
 }
 
@@ -45,6 +54,7 @@ export function resolveClientIp(req: Request): string {
   return realIp || "unknown";
 }
 
+let redis: Redis | null = null;
 let ratelimit: Ratelimit | null = null;
 let publicReadRatelimit: Ratelimit | null = null;
 let guestIpRatelimit: Ratelimit | null = null;
@@ -53,7 +63,7 @@ let guestDailyRatelimit: Ratelimit | null = null;
 
 if (hasUpstashKeys) {
   // Leverage the actual global edge sliding window using `@upstash/redis` from the Upstash SKILLS context lookup
-  const redis = new Redis({
+  redis = new Redis({
     url: process.env.UPSTASH_REDIS_REST_URL!,
     token: process.env.UPSTASH_REDIS_REST_TOKEN!,
   });
@@ -104,7 +114,8 @@ function limitInMemory(
   store: Map<string, { count: number; resetTime: number }>,
   key: string,
   maxRequests: number,
-  windowMs: number
+  windowMs: number,
+  cost: number = 1
 ) {
   const now = Date.now();
   let record = store.get(key);
@@ -113,7 +124,7 @@ function limitInMemory(
     record = { count: 0, resetTime: now + windowMs };
   }
 
-  record.count++;
+  record.count += cost;
   store.set(key, record);
 
   const success = record.count <= maxRequests;
@@ -150,6 +161,41 @@ export const publicReadRateLimit = {
     return limitInMemory(publicReadIpMap, ip, maxRequests, windowMs);
   }
 };
+
+export type LimitResult = { success: boolean; limit: number; remaining: number; reset: number };
+
+/** A counter with a fixed window: in Upstash when it is set up, else in memory. */
+function createLimiter(prefix: string, seconds: number, getMax: () => number) {
+  const store = new Map<string, { count: number; resetTime: number }>();
+  const upstash = redis
+    ? new Ratelimit({ redis, limiter: Ratelimit.fixedWindow(getMax(), `${seconds} s`), prefix })
+    : null;
+
+  return async (key: string, cost: number = 1): Promise<LimitResult> =>
+    upstash
+      ? await upstash.limit(key, { rate: cost })
+      : limitInMemory(store, key, getMax(), seconds * 1000, cost);
+}
+
+const DAY_SECONDS = 86400;
+const today = () => new Date().toISOString().slice(0, 10);
+
+const userCopilotDaily = createLimiter("appforge:user_copilot_daily", DAY_SECONDS, () =>
+  readLimit(process.env.USER_COPILOT_DAILY_LIMIT, DEFAULT_USER_COPILOT_DAILY_LIMIT)
+);
+const siteCopilotDaily = createLimiter("appforge:site_copilot_daily", DAY_SECONDS, () =>
+  readLimit(process.env.SITE_COPILOT_DAILY_CAP, DEFAULT_SITE_COPILOT_DAILY_CAP)
+);
+
+/** Counts one AI request of a signed-in person for today. */
+export async function checkUserCopilotLimit(userId: string): Promise<LimitResult> {
+  return userCopilotDaily(`${userId}:${today()}`);
+}
+
+/** Counts one AI request for the whole site. Ask it last, so refused requests never use up the day of others. */
+export async function checkSiteCopilotLimit(): Promise<LimitResult> {
+  return siteCopilotDaily(`global:${today()}`);
+}
 
 export type GuestLimitResult = {
   success: boolean;
